@@ -2,7 +2,7 @@ import os, sys
 import time
 from importlib import reload
 import typing
-from PySide2 import QtCore, QtGui, QtWidgets, QtSvg, QtWebEngineWidgets
+from QtCompat import QtCore, QtGui, QtWidgets, QtSvg, QtWebEngineWidgets, HAS_QT_WEBENGINE
 import xml.etree.ElementTree as ET
 import FreeCADGui
 import FreeCAD
@@ -377,22 +377,32 @@ def cfgIntToQColor(argb):
 
 # Reads FreeCADs user configuration file and parses its content to extract
 # The code editors preferences so we can replicate the look.
+_USER_CONFIG_DEFAULTS = {
+    'String':     QtGui.QColor(0x00, 0x80, 0x00),   # green
+    'Number':     QtGui.QColor(0x00, 0x00, 0xff),   # blue
+    'Keyword':    QtGui.QColor(0x80, 0x00, 0x00),   # dark red
+    'FontFamily': 'Courier',
+    'FontSize':   10,
+}
+
 def GetUserConfig():
-    userCfgPath = os.path.join(FreeCAD.ConfigGet('UserConfigPath'), 'user.cfg')
-    tree = ET.parse(userCfgPath)
-    root = tree.getroot()
+    values = dict(_USER_CONFIG_DEFAULTS)
+    try:
+        userCfgPath = os.path.join(FreeCAD.ConfigGet('UserConfigPath'), 'user.cfg')
+        tree = ET.parse(userCfgPath)
+        root = tree.getroot()
 
-    values = {}
-    for group in root.findall(".//FCParamGroup[@Name='Editor']"):
-        for element in group:
-            name = element.get("Name")
-            if name in ['String', 'Number', 'Keyword']:
-                values[name] = cfgIntToQColor(int(element.get("Value")))
-            elif name == 'Font':
-                values['FontFamily'] = str(element.get("Value"))
-            elif name == 'FontSize':
-                values['FontSize'] = int(element.get('Value'))
-
+        for group in root.findall(".//FCParamGroup[@Name='Editor']"):
+            for element in group:
+                name = element.get("Name")
+                if name in ['String', 'Number', 'Keyword']:
+                    values[name] = cfgIntToQColor(int(element.get("Value")))
+                elif name == 'Font':
+                    values['FontFamily'] = str(element.get("Value"))
+                elif name == 'FontSize':
+                    values['FontSize'] = int(element.get('Value'))
+    except Exception:
+        pass  # Keep defaults if config file is missing or malformed
 
     return values
 
@@ -407,26 +417,22 @@ class JSONHighlighter(QtGui.QSyntaxHighlighter):
         numberFormat = QtGui.QTextCharFormat()
         numberFormat.setForeground(userConfig['Number'])
         self.rules.append(
-            (QtCore.QRegExp(r"\b[-+]?[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?\b"), numberFormat))
+            (re.compile(r"\b[-+]?[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?\b"), numberFormat))
 
         # Strings
         stringFormat = QtGui.QTextCharFormat()
         stringFormat.setForeground(userConfig['String'])
-        self.rules.append((QtCore.QRegExp(r"\".*\""), stringFormat))
+        self.rules.append((re.compile(r'".*"'), stringFormat))
         
         # Keys
         keyFormat = QtGui.QTextCharFormat()
         keyFormat.setForeground(userConfig['Keyword'])
-        self.rules.append((QtCore.QRegExp(r"\b[a-zA-Z_][a-zA-Z0-9_]*\s*(?=:)\b"), keyFormat))
+        self.rules.append((re.compile(r"\b[a-zA-Z_][a-zA-Z0-9_]*\s*(?=:)"), keyFormat))
 
     def highlightBlock(self, text):
         for pattern, format in self.rules:
-            expression = QtCore.QRegExp(pattern)
-            index = expression.indexIn(text)
-            while index >= 0:
-                length = expression.matchedLength()
-                self.setFormat(index, length, format)
-                index = expression.indexIn(text, index + length)
+            for match in pattern.finditer(text):
+                self.setFormat(match.start(), match.end() - match.start(), format)
 
 # Tries to replicate the look of FreeCADs build in code editor by using the 
 # same colors (obtained from)
@@ -525,7 +531,7 @@ class UiDialog(QtWidgets.QDialog):
     def setupUi(self):
         self.keyboardQ = KeyboardQ.KeyboardQ()
         self.gLayoutMain = QtWidgets.QGridLayout(self)
-        self.gLayoutMain.setMargin(0)
+        self.gLayoutMain.setContentsMargins(0, 0, 0, 0)
 
         self.toolBox = QtWidgets.QToolBox(self)
         self.mainP1 = QtWidgets.QWidget()
@@ -585,8 +591,7 @@ class UiDialog(QtWidgets.QDialog):
     def __addSettingsPageUi(self):
         self.mainP2 = QtWidgets.QWidget()
         self.toolBox.addItem(self.mainP2, '🔧 Settings ')
-        self.gLayoutSettings = QtWidgets.QGridLayout(self)
-        self.mainP2.setLayout(self.gLayoutSettings)
+        self.gLayoutSettings = QtWidgets.QGridLayout(self.mainP2)
 
         self.lblSettingsCurrentValue = QtWidgets.QLabel('Current Value', self.mainP2)
         self.gLayoutSettings.addWidget(self.lblSettingsCurrentValue, 0, 1, 1, 1)
@@ -698,12 +703,17 @@ Settings are automatically and immediately saved to %AppData%/Roaming/FreeCAD/Ke
 
     def __addHelpPageUi(self):
         self.mainP3 = QtWidgets.QWidget()
-        self.vLayoutP3 = QtWidgets.QVBoxLayout(self)
-        self.mainP3.setLayout(self.vLayoutP3)
+        self.vLayoutP3 = QtWidgets.QVBoxLayout(self.mainP3)
 
-        self.webview = QtWebEngineWidgets.QWebEngineView()
         filename = cmdFolder + os.path.sep + 'keyboard-info.html'
-        self.webview.load(QtCore.QUrl.fromLocalFile(filename))
+        if HAS_QT_WEBENGINE:
+            self.webview = QtWebEngineWidgets.QWebEngineView()
+            self.webview.load(QtCore.QUrl.fromLocalFile(filename))
+        else:
+            self.webview = QtWidgets.QTextBrowser()
+            self.webview.setOpenExternalLinks(True)
+            self.webview.setSource(QtCore.QUrl.fromLocalFile(filename))
+
         self.vLayoutP3.addWidget(self.webview)
         self.toolBox.addItem(self.mainP3, "❓ Supplemental Information/Credits")
         self.toolBox.setStyleSheet("padding: 0; margin: 0;")
@@ -736,8 +746,7 @@ Settings are automatically and immediately saved to %AppData%/Roaming/FreeCAD/Ke
         frKleFooter.setMidLineWidth(1)
         frKleFooter.setGeometry(0, 0, 500, 140)
         frKleFooter.setStyleSheet('padding: 0px 3px 6px 3px; margin: 0; margin-top: -1px;')
-        hLayoutKleTextFooter = QtWidgets.QHBoxLayout()
-        frKleFooter.setLayout(hLayoutKleTextFooter)
+        hLayoutKleTextFooter = QtWidgets.QHBoxLayout(frKleFooter)
         lblKleFooter = QtWidgets.QLabel(frKleFooter)
         lblKleFooter.setSizePolicy(QtWidgets.QSizePolicy.Maximum, QtWidgets.QSizePolicy.MinimumExpanding)
         lblKleFooter.setStyleSheet('min-width: 700;')
@@ -763,8 +772,7 @@ Settings are automatically and immediately saved to %AppData%/Roaming/FreeCAD/Ke
     def __createGbPlate(self):
         self.gbPlate = QtWidgets.QGroupBox(self.mainP1)
         self.gbPlate.setTitle("Plate")
-        self.gLayoutPlate = QtWidgets.QGridLayout(self.mainP1)
-        self.gbPlate.setLayout(self.gLayoutPlate)
+        self.gLayoutPlate = QtWidgets.QGridLayout(self.gbPlate)
         
         self.lblKbCornerStyle = QtWidgets.QLabel(self.gbPlate)
         self.lblKbCornerStyle.setText("Corner style")
@@ -1157,7 +1165,6 @@ Settings are automatically and immediately saved to %AppData%/Roaming/FreeCAD/Ke
         self.gbCutout = QtWidgets.QGroupBox(self.mainP1)
         self.gbCutout.setTitle("Cutouts")
         self.gLayoutCutout = QtWidgets.QGridLayout(self.gbCutout)
-        self.gbCutout.setLayout(self.gLayoutCutout)
 
         # Switch
         self.__createSubGbSwitch()
@@ -1413,7 +1420,7 @@ Settings are automatically and immediately saved to %AppData%/Roaming/FreeCAD/Ke
         # https://github.com/ijprest/keyboard-layout-editor/wiki/Serialized-Data-Format
         #
         # Add an entire array if there's none to fix this.
-        userInputEndsOnDoubleSquareBracket = re.search(']\s*,?\s*]\s*\Z', userInputJSON5)
+        userInputEndsOnDoubleSquareBracket = re.search(r']\s*,?\s*]\s*\Z', userInputJSON5)
         if not userInputEndsOnDoubleSquareBracket:
             # Add some brackets
             userInputJSON5 = '[' + userInputJSON5 + ']'
@@ -1523,7 +1530,11 @@ class SVGPushHelpButton(QtWidgets.QPushButton):
 
     def jumpTo(self):
         self.dialog.toolBox.setCurrentIndex(2)
-        self.dialog.webview.load(QtCore.QUrl(self.urlWithId))
+        url = QtCore.QUrl(self.urlWithId)
+        if hasattr(self.dialog.webview, 'load'):
+            self.dialog.webview.load(url)
+        else:
+            self.dialog.webview.setSource(url)
 
     def convertToGrayScale(self, img: QtGui.QImage) -> QtGui.QImage:
         for x in range(img.width()):

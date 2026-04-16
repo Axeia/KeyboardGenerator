@@ -1,6 +1,6 @@
 import xml.etree.ElementTree as ET
 import math
-from PySide2 import QtGui, QtCore
+from QtCompat import QtGui, QtCore
 from enum import Enum
 import os, sys, inspect
 

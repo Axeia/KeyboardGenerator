@@ -1,20 +1,20 @@
 # Inspired by kb.html from KLE
 from typing import List, NamedTuple
-from PySide2.QtGui import QPolygonF
 from dataclasses import dataclass
 from functools import cmp_to_key
 from pykle_serial import serial
 import typing
 import xml.etree.ElementTree as ET
 import math
-from PySide2 import QtGui, QtCore
+from QtCompat import QtGui, QtCore, QtWidgets
 import FreeCAD
 from enum import Enum
-from PySide2.QtCore import QPointF as Qpf
 from typing import List
-from PySide2 import QtWidgets
 import Key
 import re
+
+QPolygonF = QtGui.QPolygonF
+Qpf = QtCore.QPointF
 
 
 class Corner(str, Enum):
@@ -493,7 +493,7 @@ class KbKeyGi(QtWidgets.QGraphicsRectItem):
             return QtCore.QPointF(right, botSide)
 
     def createSimpleTextItemChild(self, keyLabelLocation: KeyLabelLocation) -> QtWidgets.QGraphicsSimpleTextItem:
-        text = re.sub('''<\s*br\/?\s*>''', '\n', self.label.get(keyLabelLocation))
+        text = re.sub(r'''<\s*br\/?\s*>''', '\n', self.label.get(keyLabelLocation))
         textGi = ContrastingSimpleTextGi(text, self)
         textGi.setBrush(QtGui.QBrush(QtGui.QColor(255, 255, 255, 255)))
         textGi.setPen(QtGui.QPen(QtGui.QBrush(QtCore.Qt.transparent), 0))

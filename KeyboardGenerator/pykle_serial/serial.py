@@ -238,5 +238,8 @@ def deserialize(rows: List) -> Keyboard:  # noqa: C901
 
 
 def parse(json: str) -> Keyboard:
-    import json5
+    try:
+        from . import json5
+    except ImportError:
+        from pykle_serial import json5
     return deserialize(json5.loads(json))

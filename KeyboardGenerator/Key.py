@@ -2,9 +2,10 @@ from pykle_serial import serial
 import typing
 from enum import Enum
 from typing import List
-from PySide2.QtCore import QPointF as Qpf
-from PySide2 import QtGui, QtCore
+from QtCompat import QtGui, QtCore
 from abc import abstractmethod
+
+Qpf = QtCore.QPointF
 
 class Component(Enum):
     ENTIRE = 0

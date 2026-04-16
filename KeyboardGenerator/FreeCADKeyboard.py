@@ -4,7 +4,7 @@ from enum import Enum
 from typing import List, final, Dict, Tuple
 from itertools import groupby
 
-from PySide2 import QtGui, QtCore, QtWidgets
+from QtCompat import QtGui, QtCore, QtWidgets
 import Part
 import Draft
 import FreeCAD
@@ -27,12 +27,13 @@ class SketchAndExtrude():
     extrude: FreeCAD.DocumentObject = None
 
 class KeyPoint():
-    def __init__(self, id: int, keyNumber: int, baseKey: Key.BaseKey, extVertexId):
+    def __init__(self, id: int, keyNumber: int, baseKey: Key.BaseKey, extVertexId, center: FreeCAD.Vector = None):
         self.id = id
         self.keyNumber = keyNumber
         key = baseKey.key
         biggestSize = baseKey.getBiggestSize()
         self.baseKey = baseKey
+        self.center = center  # FreeCAD.Vector with actual position
 
         if key.width > key.height:
             self.orientation = Orientation.HORIZONTAL
@@ -312,7 +313,8 @@ class FreeCADKeyboard(KeyboardQ.KeyboardQ):
             keyCenterPointId,
             keyCenterPointId,
             keyReservedSpace.data(0),
-            extVertexId
+            extVertexId,
+            center.toFv()
         )
         self.keyPoints.append(keyPoint)
 
@@ -326,18 +328,11 @@ class FreeCADKeyboard(KeyboardQ.KeyboardQ):
         )
 
         for keyPoint in keyPointList:
-            # If this line is throwing errors, check what the lowest ID of the most
-            # bottom right Point in the first position sketch is (likely k1uPositionsSketch)
-            #
-            # The vertexIdNumberOffset variable in the __addAndSortKeysAndStabs() method should match that id.
-            #
-            # That's where this script creates the external vertex id hoping to reflect 
-            # FreeCADs internal bookkeeping as I couldn't find any way to obtain it through the FreeCAD API.
-            kbStabPosSketch.addExternal(self.keyPosMasterSketch.Name, keyPoint.extVertexId)
-            extRefId = self.findIdForExternalGeometry(kbStabPosSketch, self.keyPosMasterSketch, keyPoint.extVertexId)
-            stabPointId = kbStabPosSketch.addGeometry(Part.Point(FreeCAD.Vector(20, 20)))
+            # FreeCAD 1.x no longer supports referencing individual points from another sketch
+            # via addExternal. We place points directly at the known key center coordinates instead.
+            pos = keyPoint.center if keyPoint.center is not None else FreeCAD.Vector(0, 0, 0)
+            stabPointId = kbStabPosSketch.addGeometry(Part.Point(pos))
             kbStabPosSketch.toggleConstruction(stabPointId)
-            kbStabPosSketch.addConstraint(Constraint('Coincident', stabPointId, 1, extRefId, 1))
 
         return kbStabPosSketch
     
